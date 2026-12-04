@@ -1,0 +1,18 @@
+{
+  "synthetic": true,
+  "note": "Toàn bộ S/N và câu hỏi là dữ liệu giả lập. Không thay bằng dữ liệu thật khi chạy chế độ cloud.",
+  "items": [
+    { "question": "SN-TEST-0001 đang ở đâu?", "expected_sn": "SN-TEST-0001", "expected_intent": "locate" },
+    { "question": "Kiểm tra giúp tôi thiết bị sn-test-0002 đã điều chuyển chưa", "expected_sn": "sn-test-0002", "expected_intent": "transfer_status" },
+    { "question": "Lịch sử sửa chữa của SN-TEST-0003 thế nào?", "expected_sn": "SN-TEST-0003", "expected_intent": "history" },
+    { "question": "Tồn kho kho Hà Nội tháng này còn bao nhiêu?", "expected_sn": null, "expected_intent": "stock_summary" },
+    { "question": "Vật tư SN-TEST-0004 hiện trên RIMS hay đã về kho?", "expected_sn": "SN-TEST-0004", "expected_intent": "locate" },
+    { "question": "Cho tôi xem lịch sử của SN-TEST-0005", "expected_sn": "SN-TEST-0005", "expected_intent": "history" },
+    { "question": "Báo cáo chênh lệch tồn kho quý này", "expected_sn": null, "expected_intent": "stock_summary" },
+    { "question": "SN-TEST-0006 đã được ghi nhận trên QLTS chưa?", "expected_sn": "SN-TEST-0006", "expected_intent": "locate" },
+    { "question": "Thiết bị SN-TEST-0007 có đang chờ điều chuyển không", "expected_sn": "SN-TEST-0007", "expected_intent": "transfer_status" },
+    { "question": "Có bao nhiêu thiết bị đang hỏng ở trạm Đà Nẵng?", "expected_sn": null, "expected_intent": "stock_summary" },
+    { "question": "SN-TEST-0008 từng hỏng bao nhiêu lần?", "expected_sn": "SN-TEST-0008", "expected_intent": "history" },
+    { "question": "Tra giúp SN-TEST-0009 và SN-TEST-0010", "expected_sn": "SN-TEST-0009", "expected_intent": "locate" }
+  ]
+}
