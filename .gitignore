@@ -3,3 +3,4 @@ obj/
 .vs/
 *.user
 vtdp-lookup.zip
+appsettings.local.json

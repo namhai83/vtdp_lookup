@@ -11,9 +11,21 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 
 var cfg = Config.Load(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
 
+// Login dùng nguồn đầu tiên của nhóm (các nguồn trong cùng nhóm dùng chung phiên đăng nhập).
 SystemConfig FindSystem(string name) =>
-    cfg.Systems.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+    cfg.Systems.FirstOrDefault(s => s.GroupName.Equals(name, StringComparison.OrdinalIgnoreCase))
     ?? throw new ArgumentException($"Không có hệ thống '{name}' trong appsettings.json.");
+
+// Lookup chạy mọi nguồn thuộc nhóm (hoặc đúng tên nguồn).
+List<SystemConfig> FindSources(string name)
+{
+    var list = cfg.Systems.Where(s =>
+        s.GroupName.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+        s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+    return list.Count > 0
+        ? list
+        : throw new ArgumentException($"Không có hệ thống '{name}' trong appsettings.json.");
+}
 
 if (args.Length < 1)
 {
@@ -41,12 +53,15 @@ switch (args[0].ToLowerInvariant())
 
         // Luồng tra cứu thật KHÔNG dùng LLM, nên không có dữ liệu nào đi lên cloud.
         using var pw = await Playwright.CreateAsync();
-        var adapter = new WebSystemAdapter(cfg, FindSystem(args[1]));
-        var result = await adapter.LookupBySnAsync(pw, sn);
+        foreach (var source in FindSources(args[1]))
+        {
+            var adapter = new WebSystemAdapter(cfg, source);
+            var result = await adapter.LookupBySnAsync(pw, sn);
 
-        Console.WriteLine(result is null
-            ? $"Không thấy {sn} trên {args[1]} lúc {DateTimeOffset.Now:HH:mm dd/MM/yyyy}."
-            : $"{result.System} | {result.RawText.Trim()} | đọc lúc {result.AsOf:HH:mm dd/MM/yyyy} | ảnh: {result.ScreenshotPath}");
+            Console.WriteLine(result is null
+                ? $"[{source.Name}] Không thấy {sn} lúc {DateTimeOffset.Now:HH:mm dd/MM/yyyy}."
+                : $"{result.System} | {result.RawText.Trim()} | đọc lúc {result.AsOf:HH:mm dd/MM/yyyy} | ảnh: {result.ScreenshotPath}");
+        }
         break;
     }
 
