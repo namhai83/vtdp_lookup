@@ -110,7 +110,17 @@ public static class SessionManager
 
     /// Chỉ cho phép GET tới host hệ thống; mọi request ghi (POST/PUT/DELETE...) bị chặn ở tầng mạng.
     /// Nếu ô tìm kiếm của hệ thống dùng form POST, cần thêm ngoại lệ có kiểm soát cho đường dẫn đó.
-    /// allowedPostPaths: ngoại lệ có kiểm soát cho các truy vấn tìm kiếm dùng POST (chỉ đúng đường dẫn được liệt kê).
+    /// So khớp đường dẫn với mẫu. '*' khớp đúng một đoạn (không chứa '/'), ví dụ /web/dataset/call_kw/*/read.
+    public static bool PathMatches(string pattern, string path)
+    {
+        if (!pattern.Contains('*'))
+            return path.Equals(pattern, StringComparison.OrdinalIgnoreCase);
+
+        var regex = "^" + System.Text.RegularExpressions.Regex.Escape(pattern).Replace("\\*", "[^/]+") + "$";
+        return System.Text.RegularExpressions.Regex.IsMatch(path, regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    }
+
+    /// allowedPostPaths: ngoại lệ có kiểm soát cho các truy vấn đọc dùng POST (đường dẫn cụ thể hoặc mẫu có '*').
     public static async Task BlockWritesAsync(IBrowserContext ctx, string host, IReadOnlyList<string>? allowedPostPaths = null)
     {
         var allowed = allowedPostPaths ?? Array.Empty<string>();
@@ -122,7 +132,7 @@ public static class SessionManager
             var isSystemHost = uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase);
 
             var isAllowedPost = req.Method.Equals("POST", StringComparison.OrdinalIgnoreCase)
-                && allowed.Any(p => uri.AbsolutePath.Equals(p, StringComparison.OrdinalIgnoreCase));
+                && allowed.Any(p => PathMatches(p, uri.AbsolutePath));
 
             if (isSystemHost && !req.Method.Equals("GET", StringComparison.OrdinalIgnoreCase) && !isAllowedPost)
             {

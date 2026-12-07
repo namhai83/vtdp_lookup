@@ -24,7 +24,9 @@ public sealed record SystemConfig(
     string Reader = "ej2",
     string? ResultAnchor = null,
     List<string>? AllowedPostPaths = null,
-    string? NextPageButton = null)
+    string? NextPageButton = null,
+    string? OpenRowCell = null,
+    string? DetailLabel = null)
 {
     /// Nhóm hệ thống (ví dụ RIMS gồm nhiều nguồn tra cứu); mặc định là chính Name.
     public string GroupName => Group ?? Name;

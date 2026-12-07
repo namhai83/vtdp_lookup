@@ -53,7 +53,7 @@ public sealed class WebSystemAdapter
         await input.FillAsync(sn);
         await page.Locator(_sys.SearchButton).First.ClickAsync();
         await page.WaitForLoadStateAsync(LoadState.Load);
-        await Task.Delay(_sys.Reader == "html" ? 4000 : 2000); // bảng/lưới render sau khi có dữ liệu
+        await Task.Delay(_sys.Reader is "html" or "odoo" ? 4000 : 2000); // bảng/lưới render sau khi có dữ liệu
 
         // Kết quả có thể nhiều trang: bản ghi cần lấy là dòng cuối cùng, nên nhảy tới trang cuối trước (nếu có).
         if (!string.IsNullOrEmpty(_sys.LastPageButton))
@@ -74,6 +74,18 @@ public sealed class WebSystemAdapter
         if (record is null)
             return null;
 
+        // Một số nguồn cần mở chi tiết của dòng cuối để lấy thêm trường (ví dụ ngày đưa vào sử dụng).
+        if (!string.IsNullOrEmpty(_sys.DetailLabel) && !string.IsNullOrEmpty(_sys.OpenRowCell))
+        {
+            var lastRowCell = page.Locator("table.o_list_table tbody tr.o_data_row")
+                .Last.Locator($"td[name='{_sys.OpenRowCell}']");
+            await lastRowCell.ClickAsync();
+            await Task.Delay(4000);
+
+            var detail = await ReadDetailFieldAsync(page, _sys.DetailLabel);
+            record.Add(new KeyValuePair<string, string?>(_sys.DetailLabel, detail));
+        }
+
         // Tách "Mã VT" thành Mã cấp 5 và Tên vật tư (chỉ áp dụng khi nguồn có cột "Mã VT").
         if (record.Any(kv => kv.Key == "Mã VT"))
         {
@@ -93,20 +105,78 @@ public sealed class WebSystemAdapter
         return new ItemStatus(_sys.Name, sn, raw, asOf, shot);
     }
 
-    private async Task<List<KeyValuePair<string, string?>>?> ReadLastRecordAsync(IPage page) =>
-        _sys.Reader == "html"
-            ? await ReadLastRowHtmlAsync(page)
-            : await ReadLastRecordEj2Async(page);
+    private async Task<List<KeyValuePair<string, string?>>?> ReadLastRecordAsync(IPage page) => _sys.Reader switch
+    {
+        "html" => await ReadLastRowHtmlAsync(page),
+        "odoo" => await ReadLastRowOdooAsync(page),
+        _ => await ReadLastRecordEj2Async(page),
+    };
+
+    /// Đọc giá trị hiển thị của một trường trong form Odoo: ô bên phải của nhãn có đúng tên label.
+    private static async Task<string?> ReadDetailFieldAsync(IPage page, string label)
+    {
+        const string script = @"(label) => {
+            const visible = e => e.getBoundingClientRect().width > 0;
+            const l = [...document.querySelectorAll('.o_form_view label')].find(e => visible(e) && e.innerText.trim() === label);
+            if (!l) return null;
+            // Form Odoo dạng bảng: nhãn nằm trong td, giá trị ở td kế bên. Dạng khác: .o_cell.
+            const cell = l.closest('td') || l.closest('.o_cell');
+            const next = cell ? cell.nextElementSibling : null;
+            return next ? next.innerText.replace(/\s+/g, ' ').trim() : null;
+        }";
+
+        // Form Odoo mở chậm (khoảng 3–4 giây): thử lại mỗi giây, tối đa 15 giây.
+        for (var i = 0; i < 15; i++)
+        {
+            var value = await page.EvaluateAsync<string?>(script, label);
+            if (!string.IsNullOrEmpty(value))
+                return value;
+            await Task.Delay(1000);
+        }
+        return null;
+    }
+
+    /// Đọc dòng cuối của danh sách Odoo (table.o_list_table). Ghép tên cột (header) với ô theo vị trí.
+    private async Task<List<KeyValuePair<string, string?>>?> ReadLastRowOdooAsync(IPage page)
+    {
+        const string script = @"() => {
+            const t = [...document.querySelectorAll('table.o_list_table')].find(x => x.getBoundingClientRect().width > 0);
+            if (!t) return null;
+            const rows = [...t.querySelectorAll('tbody tr.o_data_row')];
+            if (rows.length === 0) return null;
+            const clean = s => (s || '').replace(/​/g, '').trim().replace(/\s+/g, ' ');
+            const heads = [...t.querySelectorAll('thead th')];
+            const cells = [...rows[rows.length - 1].querySelectorAll('td')];
+            const out = [];
+            heads.forEach((th, i) => {
+                const label = clean(th.innerText);
+                if (label) out.push([label, clean(cells[i] ? cells[i].innerText : '')]);
+            });
+            return JSON.stringify(out);
+        }";
+
+        var json = await page.EvaluateAsync<string?>(script);
+        if (string.IsNullOrEmpty(json))
+            return null;
+
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.EnumerateArray()
+            .Select(p => new KeyValuePair<string, string?>(p[0].GetString() ?? "", p[1].GetString()))
+            .ToList();
+    }
 
     /// Bấm nút trang sau cho tới khi nút bị vô hiệu hóa (đã ở trang cuối). Giới hạn số lần để tránh lặp vô hạn.
     private async Task GoToLastPageByNextAsync(IPage page)
     {
-        // Pager dạng "Trang x/y": dừng khi x >= y hoặc không có bản ghi (y = 0).
+        // Hai dạng pager: "Trang x/y" (RIMS) và "a-b / tổng" (Odoo). Trả về [đã xem, tổng]; dừng khi đã xem hết.
         const string pagerScript = @"() => {
-            const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && /Trang\s*\d+\s*\/\s*\d+/.test(e.innerText || '') && e.getBoundingClientRect().width > 0);
+            const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.getBoundingClientRect().width > 0 &&
+                (/Trang\s*\d+\s*\/\s*\d+/.test(e.innerText || '') || /\d+\s*-\s*\d+\s*\/\s*\d+/.test(e.innerText || '')));
             if (!el) return null;
-            const m = el.innerText.match(/Trang\s*(\d+)\s*\/\s*(\d+)/);
-            return [parseInt(m[1]), parseInt(m[2])];
+            let m = el.innerText.match(/(\d+)\s*-\s*(\d+)\s*\/\s*(\d+)/);
+            if (m) return [parseInt(m[2]), parseInt(m[3])];
+            m = el.innerText.match(/Trang\s*(\d+)\s*\/\s*(\d+)/);
+            return m ? [parseInt(m[1]), parseInt(m[2])] : null;
         }";
 
         for (var i = 0; i < 200; i++)
